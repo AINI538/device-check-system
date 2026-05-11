@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>设备检查管理系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#165DFF',
+                        secondary: '#36CFC9',
+                        warning: '#FF7D00',
+                        danger: '#F53F3F',
+                        success: '#00B42A',
+                        neutral: '#86909C',
+                        light: '#F2F3F5',
+                        dark: '#1D2129'
+                    },
+                    fontFamily: {
+                        inter: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    
+    <style>
+        .cycle-table-wrap {
+            white-space: normal !important;
+            word-break: break-word !important;
+            max-width: 250px;
+        }
+        .fade-in { animation: fadeIn 0.3s ease; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .slide-in { animation: slideIn 0.3s ease-out; }
+        @keyframes slideIn { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    </style>
+</head>
+<body class="font-inter bg-gray-50 text-dark">
+    <header class="bg-white shadow-md fixed top-0 left-0 right-0 z-50">
+        <div class="container mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+                <i class="fa fa-cogs text-primary text-2xl"></i>
+                <h1 class="text-xl font-bold text-primary">设备检查管理系统</h1>
+            </div>
+            <div class="flex items-center space-x-4">
+                <button id="importBtn" class="flex items-center space-x-1 px-3 py-1.5 bg-white border border-primary text-primary rounded hover:bg-primary/5"><i class="fa fa-upload"></i><span>导入数据</span></button>
+                <button id="exportBtn" class="flex items-center space-x-1 px-3 py-1.5 bg-primary text-white rounded hover:bg-primary/90"><i class="fa fa-download"></i><span>导出数据</span></button>
+                <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" class="hidden">
+            </div>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-4 pt-20 pb-16">
+        <!-- 导出模态框 -->
+        <div id="exportModal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden fade-in">
+            <div class="bg-white rounded-lg shadow-lg w-full max-w-md p-6">
+                <h3 class="text-lg font-semibold mb-4">导出数据</h3>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">导出内容</label>
+                    <select id="exportContent" class="w-full p-2 border rounded">
+                        <option value="all">全部数据</option><option value="cycle">检查周期表</option><option value="entry">检查录入表</option><option value="history">检查历史表</option>
+                    </select>
+                </div>
+                <div class="mb-6">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">导出格式</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button data-format="xlsx" class="export-format-btn p-2 border rounded hover:border-primary">Excel</button>
+                        <button data-format="csv" class="export-format-btn p-2 border rounded hover:border-primary">CSV</button>
+                        <button data-format="pdf" class="export-format-btn p-2 border rounded hover:border-primary">PDF</button>
+                    </div>
+                </div>
+                <div class="flex justify-end space-x-3">
+                    <button id="cancelExport" class="px-4 py-2 border rounded">取消</button>
+                    <button id="confirmExport" class="px-4 py-2 bg-primary text-white rounded">确认导出</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 导入模态框 -->
+        <div id="importModal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden fade-in">
+            <div class="bg-white rounded-lg shadow-lg w-full max-w-lg p-6">
+                <h3 class="text-lg font-semibold mb-4">导入数据</h3>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">导入类型</label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="flex items-center p-3 border rounded cursor-pointer import-option" data-type="items"><input type="radio" name="importType" value="items" class="mr-2" checked> <label>检查项目</label></div>
+                        <div class="flex items-center p-3 border rounded cursor-pointer import-option" data-type="entries"><input type="radio" name="importType" value="entries" class="mr-2"> <label>检查记录</label></div>
+                    </div>
+                </div>
+                <div id="importInstructions" class="mb-4 p-4 bg-gray-100 rounded">
+                    <p class="text-sm text-gray-600 mb-2"><i class="fa fa-info-circle text-primary mr-1"></i>导入应包含以下列：</p>
+                    <ul class="text-sm text-gray-600 pl-5 list-disc" id="importColumns">
+                        <li>检查项目 <span class="text-danger">(必填)</span></li>
+                        <li>检查周期（天）<span class="text-neutral">(可选)</span></li>
+                        <li>上次检查时间 <span class="text-neutral">(可选)</span></li>
+                    </ul>
+                </div>
+                <div class="mb-4"><button id="downloadTemplate" class="w-full flex items-center justify-center space-x-2 p-2 border border-primary text-primary rounded"><i class="fa fa-download"></i><span>下载模板</span></button></div>
+                <div class="mb-6">
+                    <div id="dropArea" class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-primary">
+                        <i class="fa fa-cloud-upload text-3xl text-gray-400 mb-2"></i>
+                        <p class="text-sm text-gray-500">点击或拖拽文件上传</p>
+                    </div>
+                </div>
+                <div class="flex justify-end space-x-3">
+                    <button id="cancelImport" class="px-4 py-2 border rounded">取消</button>
+                    <button id="confirmImport" class="px-4 py-2 bg-primary text-white rounded">确认导入</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 标签页 -->
+        <div class="mb-6 border-b border-gray-200">
+            <ul class="flex flex-wrap -mb-px text-sm font-medium text-center" id="tabList">
+                <li class="mr-2"><button class="inline-block p-4 border-b-2 border-primary text-primary rounded-t-lg" data-tab="cycle">检查周期表</button></li>
+                <li class="mr-2"><button class="inline-block p-4 border-b-2 border-transparent text-gray-500" data-tab="entry">检查录入表</button></li>
+                <li class="mr-2"><button class="inline-block p-4 border-b-2 border-transparent text-gray-500" data-tab="history">检查历史表</button></li>
+                <li><button class="inline-block p-4 border-b-2 border-transparent text-gray-500" data-tab="timeline">时间轴</button></li>
+            </ul>
+        </div>
+
+        <!-- 周期表 -->
+        <div id="cycle-tab-content" class="tab-content fade-in">
+            <div class="bg-white rounded-lg shadow-sm p-4">
+                <div class="flex justify-between items-center mb-4"><h2 class="text-lg font-semibold">检查周期表</h2><button id="addCycleItem" class="px-3 py-1.5 bg-primary text-white rounded"><i class="fa fa-plus"></i> 添加</button></div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50"><tr><th class="px-6 py-3 text-left text-xs cycle-table-wrap">检查项目</th><th class="px-6 py-3 text-left text-xs">周期(天)</th><th class="px-6 py-3 text-left text-xs">上次检查</th><th class="px-6 py-3 text-left text-xs">到期时间</th><th class="px-6 py-3 text-left text-xs">状态</th><th class="px-6 py-3 text-left text-xs">操作</th></tr></thead>
+                        <tbody id="cycleTableBody"></tbody>
+                    </table>
+                </div>
+                <div id="cycleEmptyState" class="py-16 text-center hidden">暂无数据 <button id="addFirstCycleItem" class="mt-2 px-3 py-1 bg-primary text-white rounded">添加</button></div>
+            </div>
+        </div>
+
+        <!-- 录入表（关联周期表） -->
+        <div id="entry-tab-content" class="tab-content hidden fade-in">
+            <div class="bg-white rounded-lg shadow-sm p-4">
+                <h2 class="text-lg font-semibold mb-4">检查录入</h2>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full">
+                        <thead class="bg-gray-50"><tr><th class="px-6 py-3">检查项目</th><th class="px-6 py-3">周期(天)</th><th class="px-6 py-3">检查时间</th><th class="px-6 py-3">操作</th></tr></thead>
+                        <tbody><tr>
+                            <td class="px-6 py-4"><div class="flex"><select id="entryItem" class="w-full p-2 border rounded"><option value="">-- 选择项目 --</option></select><button id="customItemBtn" class="ml-2 text-primary"><i class="fa fa-plus-circle"></i></button></div><div id="customItemContainer" class="mt-2 hidden"><input type="text" id="customItemInput" placeholder="自定义项目" class="w-full p-2 border rounded"></div></td>
+                            <td class="px-6 py-4"><input type="number" id="entryCycle" min="1" class="w-full p-2 border rounded"></td>
+                            <td class="px-6 py-4"><input type="date" id="entryDate" class="w-full p-2 border rounded"></td>
+                            <td class="px-6 py-4"><button id="submitEntry" class="px-3 py-1.5 bg-success text-white rounded"><i class="fa fa-check"></i> 提交</button></td>
+                        </tr></tbody>
+                    </table>
+                </div>
+                <div class="mt-6"><h3 class="font-medium mb-2">已有检查项目</h3><div class="overflow-x-auto"><table class="min-w-full"><thead class="bg-gray-50"><tr><th class="px-6 py-3">项目名称</th><th class="px-6 py-3">周期(天)</th><th class="px-6 py-3">操作</th></tr></thead><tbody id="recentEntriesTableBody"></tbody></table></div><div id="recentEntriesEmptyState" class="py-8 text-center hidden">暂无项目</div></div>
+            </div>
+        </div>
+
+        <!-- 历史表 -->
+        <div id="history-tab-content" class="tab-content hidden fade-in">
+            <div class="bg-white rounded-lg shadow-sm p-4">
+                <h2 class="text-lg font-semibold mb-4">检查历史</h2>
+                <div class="mb-4 flex"><input type="text" id="historySearch" placeholder="搜索项目..." class="flex-1 p-2 border rounded-l"><button id="clearHistorySearch" class="px-3 bg-gray-100 border rounded-r"><i class="fa fa-times"></i></button></div>
+                <div class="overflow-x-auto"><table class="min-w-full"><thead class="bg-gray-50"><tr><th>项目</th><th>周期(天)</th><th>检查时间</th><th>记录时间</th><th>操作</th></tr></thead><tbody id="historyTableBody"></tbody></table></div>
+                <div id="historyEmptyState" class="py-16 text-center hidden">暂无历史记录</div>
+            </div>
+        </div>
+
+        <!-- 时间轴 -->
+        <div id="timeline-tab-content" class="tab-content hidden fade-in">
+            <div class="bg-white rounded-lg shadow-sm p-4">
+                <h2 class="text-lg font-semibold mb-4">检查时间轴</h2>
+                <div class="mb-4"><select id="timelineItemSelect" class="p-2 border rounded"><option value="all">所有项目</option></select></div>
+                <div class="h-[500px]"><canvas id="timelineChart"></canvas></div>
+                <div id="timelineEmptyState" class="py-16 text-center hidden">无数据</div>
+            </div>
+        </div>
+
+        <!-- 编辑模态框 -->
+        <div id="editCycleModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50"><div class="bg-white rounded-lg w-full max-w-md p-6"><h3 class="text-lg font-semibold mb-4">编辑检查项目</h3><input type="hidden" id="editItemId"><div class="mb-3"><label>项目名称</label><input id="editItemName" class="w-full p-2 border rounded"></div><div class="mb-3"><label>周期(天)</label><input id="editItemCycle" type="number" min="1" class="w-full p-2 border rounded"></div><div class="mb-3"><label>上次检查时间</label><input id="editItemDate" type="date" class="w-full p-2 border rounded"></div><div class="flex justify-end space-x-2"><button id="cancelEdit" class="px-3 py-1 border rounded">取消</button><button id="confirmEdit" class="px-3 py-1 bg-primary text-white rounded">保存</button></div></div></div>
+        <div id="editEntryModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50"><div class="bg-white rounded-lg w-full max-w-md p-6"><h3 class="text-lg font-semibold mb-4">编辑检查记录</h3><input type="hidden" id="editEntryId"><div class="mb-3"><label>项目名称</label><input id="editEntryName" class="w-full p-2 border rounded"></div><div class="mb-3"><label>周期(天)</label><input id="editEntryCycle" type="number" class="w-full p-2 border rounded"></div><div class="mb-3"><label>检查时间</label><input id="editEntryDate" type="date" class="w-full p-2 border rounded"></div><div class="flex justify-end space-x-2"><button id="cancelEntryEdit" class="px-3 py-1 border rounded">取消</button><button id="confirmEntryEdit" class="px-3 py-1 bg-primary text-white rounded">保存</button></div></div></div>
+        <div id="confirmDeleteModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50"><div class="bg-white rounded-lg w-full max-w-md p-6"><h3 class="text-lg font-semibold">确认删除</h3><p class="my-4">确定要删除吗？此操作不可撤销。</p><input type="hidden" id="deleteItemId"><input type="hidden" id="deleteType"><div class="flex justify-end space-x-2"><button id="cancelDelete" class="px-3 py-1 border rounded">取消</button><button id="confirmDelete" class="px-3 py-1 bg-danger text-white rounded">删除</button></div></div></div>
+        <div id="notification" class="fixed bottom-4 right-4 p-3 rounded-lg shadow-lg bg-primary text-white transform transition-all duration-300 translate-y-20 opacity-0"></div>
+    </main>
+
+    <script>
+        // ---------- 数据 ----------
+        let cycleItems = JSON.parse(localStorage.getItem('cycleItems')) || [];
+        let historyItems = JSON.parse(localStorage.getItem('historyItems')) || [];
+        let timelineChart = null;
+
+        // DOM 元素
+        const cycleTbody = document.getElementById('cycleTableBody');
+        const cycleEmpty = document.getElementById('cycleEmptyState');
+        const entrySelect = document.getElementById('entryItem');
+        const customContainer = document.getElementById('customItemContainer');
+        const customInput = document.getElementById('customItemInput');
+        const entryCycle = document.getElementById('entryCycle');
+        const entryDate = document.getElementById('entryDate');
+        const recentTbody = document.getElementById('recentEntriesTableBody');
+        const recentEmpty = document.getElementById('recentEntriesEmptyState');
+        const historyTbody = document.getElementById('historyTableBody');
+        const historyEmpty = document.getElementById('historyEmptyState');
+        const historySearch = document.getElementById('historySearch');
+        const timelineSelect = document.getElementById('timelineItemSelect');
+        const timelineEmptySt = document.getElementById('timelineEmptyState');
+        const exportModal = document.getElementById('exportModal');
+        const importModal = document.getElementById('importModal');
+        const fileInput = document.getElementById('fileInput');
+        const dropArea = document.getElementById('dropArea');
+        let selectedExportFormat = 'xlsx';
+        let currentImportType = 'items';
+
+        // 辅助函数
+        function generateId() { return Date.now().toString(36) + Math.random().toString(36).substr(2,5); }
+        function formatDate(d) { if(!d) return ''; return new Date(d).toLocaleDateString('zh-CN'); }
+        function formatDateForInput(d) { if(!d) return ''; let t = new Date(d); if(!isNaN(t)) return t.toISOString().split('T')[0]; let parts = d.split(/[\/\-]/); if(parts.length===3) return `${parts[0]}-${parts[1].padStart(2,'0')}-${parts[2].padStart(2,'0')}`; return ''; }
+        function getDaysUntilExpiry(item) { let exp = new Date(item.lastCheckDate); exp.setDate(exp.getDate()+item.cycle); let today=new Date(); today.setHours(0,0,0,0); return Math.ceil((exp-today)/(86400000)); }
+        function saveCycle() { localStorage.setItem('cycleItems', JSON.stringify(cycleItems)); }
+        function saveHistory() { localStorage.setItem('historyItems', JSON.stringify(historyItems)); }
+        function showNotification(msg, type='info') {
+            let n = document.getElementById('notification');
+            n.innerHTML = `<i class="fa fa-${type==='success'?'check-circle':type==='error'?'exclamation-circle':'info-circle'} mr-2"></i>${msg}`;
+            n.classList.remove('bg-primary','bg-success','bg-danger','translate-y-0','opacity-100');
+            if(type==='success') n.classList.add('bg-success');
+            else if(type==='error') n.classList.add('bg-danger');
+            else n.classList.add('bg-primary');
+            n.classList.add('translate-y-0','opacity-100');
+            setTimeout(()=>{ n.classList.remove('translate-y-0','opacity-100'); n.classList.add('translate-y-20','opacity-0'); }, 3000);
+        }
+        function escapeHtml(s) { if(!s) return ''; return s.replace(/[&<>]/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m])); }
+
+        // 渲染周期表（换行）
+        function renderCycleTable() {
+            let sorted = [...cycleItems].sort((a,b)=>getDaysUntilExpiry(a)-getDaysUntilExpiry(b));
+            if(!sorted.length) { cycleTbody.innerHTML=''; cycleEmpty.classList.remove('hidden'); return; }
+            cycleEmpty.classList.add('hidden');
+            cycleTbody.innerHTML = '';
+            sorted.forEach(item=>{
+                let exp = new Date(item.lastCheckDate); exp.setDate(exp.getDate()+item.cycle);
+                let days = getDaysUntilExpiry(item);
+                let status = days<0 ? `<span class="text-danger font-medium">已逾期 ${-days}天</span>` : (days>item.cycle/2 ? `<span class="text-success">剩余${days}天</span>` : `<span class="text-warning">即将到期(${days}天)</span>`);
+                let tr = document.createElement('tr'); tr.className='slide-in';
+                tr.innerHTML = `<td class="px-6 py-4 cycle-table-wrap">${escapeHtml(item.name)}</td><td class="px-6 py-4 whitespace-nowrap">${item.cycle}</td><td class="px-6 py-4 whitespace-nowrap">${formatDate(item.lastCheckDate)}</td><td class="px-6 py-4 whitespace-nowrap">${formatDate(exp.toISOString().split('T')[0])}</td><td class="px-6 py-4 whitespace-nowrap">${status}</td><td class="px-6 py-4 whitespace-nowrap"><button class="text-primary mr-3 edit-cycle" data-id="${item.id}">编辑</button><button class="text-danger delete-cycle" data-id="${item.id}">删除</button></td>`;
+                cycleTbody.appendChild(tr);
+            });
+            document.querySelectorAll('.edit-cycle').forEach(btn=>btn.onclick=()=>openEditCycleModal(btn.dataset.id));
+            document.querySelectorAll('.delete-cycle').forEach(btn=>btn.onclick=()=>openDeleteModal(btn.dataset.id,'cycle'));
+        }
+        function openEditCycleModal(id=null) {
+            if(id) { let it=cycleItems.find(i=>i.id===id); if(it){ editItemId.value=it.id; editItemName.value=it.name; editItemCycle.value=it.cycle; editItemDate.value=it.lastCheckDate; } }
+            else { editItemId.value=''; editItemName.value=''; editItemCycle.value='30'; editItemDate.value=new Date().toISOString().split('T')[0]; }
+            document.getElementById('editCycleModal').classList.remove('hidden'); editItemName.focus();
+        }
+        function saveCycleEdit() {
+            let id=editItemId.value, name=editItemName.value.trim(), cycle=parseInt(editItemCycle.value), lastDate=editItemDate.value;
+            if(!name) return showNotification('请输入项目名称','error');
+            if(isNaN(cycle)||cycle<1) return showNotification('周期须≥1天','error');
+            if(!lastDate) return showNotification('请选择上次检查时间','error');
+            if(id) { let idx=cycleItems.findIndex(i=>i.id===id); if(idx!==-1) cycleItems[idx]={...cycleItems[idx], name, cycle, lastCheckDate:lastDate}; saveCycle(); showNotification('更新成功','success'); }
+            else { let newId=generateId(); cycleItems.push({id:newId, name, cycle, lastCheckDate:lastDate}); saveCycle(); showNotification('添加成功','success'); }
+            document.getElementById('editCycleModal').classList.add('hidden');
+            renderCycleTable(); updateEntrySelect(); renderRecentEntries(); renderHistoryTable(); updateTimelineSelect(); renderTimelineChart();
+        }
+
+        // 更新录入下拉框（关联周期表）
+        function updateEntrySelect() {
+            let cur = entrySelect.value;
+            entrySelect.innerHTML = '<option value="">-- 选择项目 --</option>';
+            cycleItems.forEach(it=>{ let opt=document.createElement('option'); opt.value=it.id; opt.textContent=it.name; opt.dataset.cycle=it.cycle; entrySelect.appendChild(opt); });
+            if(cur && [...entrySelect.options].some(o=>o.value===cur)) entrySelect.value=cur;
+            entrySelect.onchange = ()=> { if(entrySelect.value) { customContainer.classList.add('hidden'); entryCycle.value = entrySelect.options[entrySelect.selectedIndex].dataset.cycle; } };
+        }
+
+        // 提交录入
+        function submitEntryHandler() {
+            let itemId, itemName, cycle;
+            if(!customContainer.classList.contains('hidden') && customInput.value.trim()) {
+                itemName = customInput.value.trim();
+                let exist = cycleItems.find(i=>i.name===itemName);
+                if(exist) { itemId=exist.id; cycle=exist.cycle; }
+                else { itemId=generateId(); cycle=parseInt(entryCycle.value)||30; cycleItems.push({id:itemId, name:itemName, cycle, lastCheckDate:entryDate.value}); saveCycle(); }
+            } else if(entrySelect.value) {
+                let opt = entrySelect.options[entrySelect.selectedIndex];
+                itemId = opt.value; itemName = opt.textContent; cycle = parseInt(opt.dataset.cycle);
+                let newCycle = parseInt(entryCycle.value);
+                if(newCycle && newCycle!==cycle) { cycle=newCycle; let idx=cycleItems.findIndex(i=>i.id===itemId); if(idx!==-1) cycleItems[idx].cycle=cycle; saveCycle(); }
+                let idx=cycleItems.findIndex(i=>i.id===itemId); if(idx!==-1) cycleItems[idx].lastCheckDate=entryDate.value; saveCycle();
+            } else { showNotification('请选择或输入检查项目','error'); return; }
+            if(!cycle||cycle<1) return showNotification('请输入有效周期','error');
+            if(!entryDate.value) return showNotification('请选择检查时间','error');
+            historyItems.push({ id:generateId(), itemId, itemName, cycle, checkDate:entryDate.value, recordDate:new Date().toISOString().split('T')[0] });
+            saveHistory();
+            entrySelect.value=''; customInput.value=''; customContainer.classList.add('hidden'); entryCycle.value=''; entryDate.value=new Date().toISOString().split('T')[0];
+            renderCycleTable(); updateEntrySelect(); renderRecentEntries(); renderHistoryTable(); updateTimelineSelect(); renderTimelineChart();
+            showNotification('检查记录已提交','success');
+        }
+
+        // 渲染“已有检查项目”（周期表中的项目）
+        function renderRecentEntries() {
+            if(!cycleItems.length) { recentTbody.innerHTML=''; recentEmpty.classList.remove('hidden'); return; }
+            recentEmpty.classList.add('hidden');
+            recentTbody.innerHTML='';
+            cycleItems.forEach(it=>{
+                let tr = document.createElement('tr');
+                tr.innerHTML = `<td class="px-6 py-4">${escapeHtml(it.name)}</td><td class="px-6 py-4">${it.cycle}</td><td class="px-6 py-4"><button class="text-primary mr-2 edit-recent" data-id="${it.id}">编辑</button><button class="text-danger delete-recent" data-id="${it.id}">删除</button></td>`;
+                recentTbody.appendChild(tr);
+            });
+            document.querySelectorAll('.edit-recent').forEach(btn=>btn.onclick=()=>openEditCycleModal(btn.dataset.id));
+            document.querySelectorAll('.delete-recent').forEach(btn=>btn.onclick=()=>openDeleteModal(btn.dataset.id,'cycle'));
+        }
+
+        // 历史表渲染
+        function renderHistoryTable() {
+            let search = historySearch.value.trim().toLowerCase();
+            let filtered = search ? historyItems.filter(h=>h.itemName.toLowerCase().includes(search)) : [...historyItems];
+            filtered.sort((a,b)=>new Date(b.recordDate)-new Date(a.recordDate));
+            if(!filtered.length) { historyTbody.innerHTML=''; historyEmpty.classList.remove('hidden'); return; }
+            historyEmpty.classList.add('hidden');
+            historyTbody.innerHTML='';
+            filtered.forEach(rec=>{
+                let tr = document.createElement('tr');
+                tr.innerHTML = `<td class="px-6 py-4">${escapeHtml(rec.itemName)}</td><td class="px-6 py-4">${rec.cycle}</td><td class="px-6 py-4">${formatDate(rec.checkDate)}</td><td class="px-6 py-4">${formatDate(rec.recordDate)}</td><td class="px-6 py-4"><button class="text-primary mr-2 edit-history" data-id="${rec.id}">编辑</button><button class="text-danger delete-history" data-id="${rec.id}">删除</button></td>`;
+                historyTbody.appendChild(tr);
+            });
+            document.querySelectorAll('.edit-history').forEach(btn=>btn.onclick=()=>openEditEntryModal(btn.dataset.id));
+            document.querySelectorAll('.delete-history').forEach(btn=>btn.onclick=()=>openDeleteModal(btn.dataset.id,'history'));
+        }
+        function openEditEntryModal(id) { let e=historyItems.find(h=>h.id===id); if(e){ editEntryId.value=e.id; editEntryName.value=e.itemName; editEntryCycle.value=e.cycle; editEntryDate.value=e.checkDate; document.getElementById('editEntryModal').classList.remove('hidden'); } }
+        function saveEntryEdit() {
+            let id=editEntryId.value, name=editEntryName.value.trim(), cycle=parseInt(editEntryCycle.value), date=editEntryDate.value;
+            if(!name||isNaN(cycle)||cycle<1||!date) return showNotification('请完整填写','error');
+            let idx=historyItems.findIndex(h=>h.id===id);
+            if(idx!==-1){
+                let old=historyItems[idx];
+                historyItems[idx]={...old, itemName:name, cycle, checkDate:date};
+                saveHistory();
+                let cycleIdx=cycleItems.findIndex(c=>c.id===old.itemId);
+                if(cycleIdx!==-1) { cycleItems[cycleIdx]={...cycleItems[cycleIdx], name, cycle, lastCheckDate:date}; saveCycle(); }
+                else { cycleItems.push({id:generateId(), name, cycle, lastCheckDate:date}); saveCycle(); }
+                showNotification('更新成功','success');
+            }
+            document.getElementById('editEntryModal').classList.add('hidden');
+            renderCycleTable(); updateEntrySelect(); renderRecentEntries(); renderHistoryTable(); updateTimelineSelect(); renderTimelineChart();
+        }
+
+        // 删除通用
+        function openDeleteModal(id, type) { deleteItemId.value=id; deleteType.value=type; document.getElementById('confirmDeleteModal').classList.remove('hidden'); }
+        function performDelete() {
+            let id=deleteItemId.value, type=deleteType.value;
+            if(type==='history') {
+                let toDel=historyItems.find(h=>h.id===id);
+                if(toDel){
+                    historyItems=historyItems.filter(h=>h.id!==id);
+                    saveHistory();
+                    let remain=historyItems.filter(h=>h.itemId===toDel.itemId);
+                    if(!remain.length) cycleItems=cycleItems.filter(c=>c.id!==toDel.itemId);
+                    else { let latest=remain.sort((a,b)=>new Date(b.checkDate)-new Date(a.checkDate))[0]; let cIdx=cycleItems.findIndex(c=>c.id===toDel.itemId); if(cIdx!==-1) cycleItems[cIdx].lastCheckDate=latest.checkDate; }
+                    saveCycle();
+                    showNotification('已删除','success');
+                }
+            } else {
+                let toDel=cycleItems.find(c=>c.id===id);
+                if(toDel){
+                    cycleItems=cycleItems.filter(c=>c.id!==id);
+                    saveCycle();
+                    historyItems=historyItems.filter(h=>h.itemId!==id);
+                    saveHistory();
+                    showNotification('项目及关联记录已删除','success');
+                }
+            }
+            document.getElementById('confirmDeleteModal').classList.add('hidden');
+            renderCycleTable(); updateEntrySelect(); renderRecentEntries(); renderHistoryTable(); updateTimelineSelect(); renderTimelineChart();
+        }
+
+        // 时间轴
+        function updateTimelineSelect() {
+            let cur=timelineSelect.value;
+            timelineSelect.innerHTML='<option value="all">所有项目</option>';
+            [...new Map(historyItems.map(h=>[h.itemName,h.itemName])).values()].forEach(name=>{ let opt=document.createElement('option'); opt.value=name; opt.textContent=name; timelineSelect.appendChild(opt); });
+            if(cur && [...timelineSelect.options].some(o=>o.value===cur)) timelineSelect.value=cur;
+        }
+        function renderTimelineChart() {
+            let selected=timelineSelect.value;
+            let data=selected==='all'?historyItems:historyItems.filter(h=>h.itemName===selected);
+            if(!data.length){ if(timelineChart) timelineChart.destroy(); timelineEmptySt.classList.remove('hidden'); return; }
+            timelineEmptySt.classList.add('hidden');
+            let byProj=new Map();
+            data.forEach(r=>{ if(!byProj.has(r.itemName)) byProj.set(r.itemName,{name:r.itemName,dates:[]}); if(!byProj.get(r.itemName).dates.includes(r.checkDate)) byProj.get(r.itemName).dates.push(r.checkDate); });
+            for(let p of byProj.values()) p.dates.sort((a,b)=>new Date(a)-new Date(b));
+            let allDates=[...new Set(data.map(r=>r.checkDate))].sort((a,b)=>new Date(a)-new Date(b));
+            let projArr=Array.from(byProj.values());
+            let colors=['#165DFF','#36CFC9','#FF7D00','#F53F3F','#00B42A','#86909C','#9966FF','#FF9F40'];
+            let datasets=projArr.map((p,idx)=>{
+                let y=projArr.length>1? (idx/(projArr.length-1))*10 : 5;
+                return { label:p.name, data:allDates.map(d=>p.dates.includes(d)?y:null), borderColor:colors[idx%colors.length], backgroundColor:colors[idx%colors.length]+'80', tension:0.3, pointRadius:6, borderWidth:2, fill:false };
+            });
+            if(timelineChart) timelineChart.destroy();
+            timelineChart = new Chart(document.getElementById('timelineChart').getContext('2d'), { type:'line', data:{ labels:allDates.map(d=>formatDate(d)), datasets }, options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ min:0, max:10, ticks:{display:false} }, x:{ grid:{display:false} } }, plugins:{ tooltip:{ callbacks:{ label:(ctx)=>ctx.dataset.label+': 已检查' } } } } });
+        }
+
+        // 导入导出（保留完整功能）
+        function exportData() {
+            let content=exportContent.value, format=selectedExportFormat;
+            let data,headers,fileName;
+            if(content==='cycle'){ fileName='检查周期表'; headers=['项目','周期(天)','上次检查','到期时间','状态']; data=cycleItems.map(i=>{ let e=new Date(i.lastCheckDate); e.setDate(e.getDate()+i.cycle); let d=getDaysUntilExpiry(i); return [i.name,i.cycle,formatDate(i.lastCheckDate),formatDate(e.toISOString().split('T')[0]), d<0?`已逾期${-d}天`:`剩余${d}天`]; }); }
+            else if(content==='entry'){ fileName='检查录入表'; headers=['项目','周期(天)']; data=cycleItems.map(i=>[i.name,i.cycle]); }
+            else if(content==='history'){ fileName='检查历史表'; headers=['项目','周期(天)','检查时间','记录时间']; data=historyItems.map(h=>[h.itemName,h.cycle,formatDate(h.checkDate),formatDate(h.recordDate)]); }
+            else { if(format!=='pdf'){ exportMultipleSheets(); exportModal.classList.add('hidden'); return; } else { fileName='汇总'; headers=['类型','项目','周期','时间']; data=[]; } }
+            if(format==='xlsx'||format==='csv') exportToExcelOrCSV(data,headers,fileName,format);
+            else if(format==='pdf') exportToPDF(data,headers,fileName);
+            exportModal.classList.add('hidden'); showNotification(`已导出${format.toUpperCase()}`,'success');
+        }
+        function exportMultipleSheets(){ let wb=XLSX.utils.book_new(); let ws1=XLSX.utils.aoa_to_sheet([['项目','周期','上次检查','到期时间','状态'],...cycleItems.map(i=>{let e=new Date(i.lastCheckDate);e.setDate(e.getDate()+i.cycle);let d=getDaysUntilExpiry(i);return [i.name,i.cycle,formatDate(i.lastCheckDate),formatDate(e.toISOString().split('T')[0]),d<0?`逾期${-d}`:`剩余${d}`];})]); XLSX.utils.book_append_sheet(wb,ws1,'周期表'); let ws2=XLSX.utils.aoa_to_sheet([['项目','周期'],...cycleItems.map(i=>[i.name,i.cycle])]); XLSX.utils.book_append_sheet(wb,ws2,'录入表'); let ws3=XLSX.utils.aoa_to_sheet([['项目','周期','检查时间','记录时间'],...historyItems.map(h=>[h.itemName,h.cycle,formatDate(h.checkDate),formatDate(h.recordDate)])]); XLSX.utils.book_append_sheet(wb,ws3,'历史表'); XLSX.writeFile(wb,'设备检查管理系统.xlsx'); }
+        function exportToExcelOrCSV(data,headers,fileName,format){ let ws=XLSX.utils.aoa_to_sheet([headers,...data]); let wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,fileName); XLSX.writeFile(wb,`${fileName}.${format==='xlsx'?'xlsx':'csv'}`); }
+        function exportToPDF(data,headers,fileName){ let {jsPDF}=window.jspdf; let doc=new jsPDF('l','mm','a4'); doc.setFontSize(16); doc.text(fileName,14,20); doc.autoTable({head:[headers],body:data,startY:30,styles:{cellPadding:2,fontSize:10},headStyles:{fillColor:[22,93,255],textColor:255}}); doc.save(`${fileName}.pdf`); }
+        function handleFiles(files){ let file=files[0]; let reader=new FileReader(); reader.onload=e=>{ try{ let wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'}); let sheet=wb.Sheets[wb.SheetNames[0]]; let json=XLSX.utils.sheet_to_json(sheet); if(currentImportType==='items'){ json.forEach(row=>{ let name=row['检查项目']||row['项目名称']; if(!name)return; let cycle=parseInt(row['检查周期（天）']||row['周期']||30); let last=row['上次检查时间']||row['检查时间']||new Date().toISOString().split('T')[0]; let exist=cycleItems.find(i=>i.name===name); if(exist){exist.cycle=cycle;exist.lastCheckDate=formatDateForInput(last);} else cycleItems.push({id:generateId(),name,cycle,lastCheckDate:formatDateForInput(last)}); }); saveCycle(); showNotification('导入完成','success'); } else { json.forEach(row=>{ let name=row['检查项目']||row['项目名称']; let check=row['检查时间']||row['检查日期']; if(!name||!check)return; let cycle=parseInt(row['检查周期（天）']||row['周期']||30); let exist=cycleItems.find(i=>i.name===name); let itemId=exist?exist.id:generateId(); if(!exist) cycleItems.push({id:itemId,name,cycle,lastCheckDate:formatDateForInput(check)}); historyItems.push({id:generateId(),itemId,itemName:name,cycle,checkDate:formatDateForInput(check),recordDate:new Date().toISOString().split('T')[0]}); }); saveCycle(); saveHistory(); showNotification('导入完成','success'); } renderCycleTable(); updateEntrySelect(); renderRecentEntries(); renderHistoryTable(); updateTimelineSelect(); renderTimelineChart(); importModal.classList.add('hidden'); } catch(err){ showNotification('导入失败','error'); } }; reader.readAsArrayBuffer(file); }
+        function downloadImportTemplate(){ let headers,sample,fileName; if(currentImportType==='items'){ headers=['检查项目','检查周期（天）','上次检查时间']; sample=[['设备A',30,'2025-01-01']]; fileName='项目模板.xlsx'; } else { headers=['检查项目','检查周期（天）','检查时间']; sample=[['设备A',30,'2025-03-01']]; fileName='记录模板.xlsx'; } let ws=XLSX.utils.aoa_to_sheet([headers,...sample]); let wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'模板'); XLSX.writeFile(wb,fileName); showNotification('模板已下载','success'); }
+
+        // 事件绑定
+        document.addEventListener('DOMContentLoaded',()=>{
+            entryDate.value=new Date().toISOString().split('T')[0];
+            renderCycleTable(); updateEntrySelect(); renderRecentEntries(); renderHistoryTable(); updateTimelineSelect(); renderTimelineChart();
+            // 标签页切换
+            document.querySelectorAll('#tabList button').forEach(btn=>btn.addEventListener('click',()=>{
+                let tab=btn.dataset.tab;
+                document.querySelectorAll('#tabList button').forEach(b=>b.classList.remove('border-primary','text-primary'));
+                btn.classList.add('border-primary','text-primary');
+                document.querySelectorAll('.tab-content').forEach(c=>c.classList.add('hidden'));
+                document.getElementById(`${tab}-tab-content`).classList.remove('hidden');
+                if(tab==='timeline') renderTimelineChart();
+            }));
+            document.getElementById('addCycleItem').onclick=()=>openEditCycleModal();
+            document.getElementById('addFirstCycleItem').onclick=()=>openEditCycleModal();
+            document.getElementById('customItemBtn').onclick=()=>{ customContainer.classList.toggle('hidden'); if(!customContainer.classList.contains('hidden')) customInput.focus(); };
+            document.getElementById('submitEntry').onclick=submitEntryHandler;
+            document.getElementById('clearHistorySearch').onclick=()=>{ historySearch.value=''; renderHistoryTable(); };
+            historySearch.oninput=renderHistoryTable;
+            timelineSelect.onchange=renderTimelineChart;
+            document.getElementById('cancelEdit').onclick=()=>document.getElementById('editCycleModal').classList.add('hidden');
+            document.getElementById('confirmEdit').onclick=saveCycleEdit;
+            document.getElementById('cancelEntryEdit').onclick=()=>document.getElementById('editEntryModal').classList.add('hidden');
+            document.getElementById('confirmEntryEdit').onclick=saveEntryEdit;
+            document.getElementById('cancelDelete').onclick=()=>document.getElementById('confirmDeleteModal').classList.add('hidden');
+            document.getElementById('confirmDelete').onclick=performDelete;
+            document.getElementById('exportBtn').onclick=()=>exportModal.classList.remove('hidden');
+            document.getElementById('cancelExport').onclick=()=>exportModal.classList.add('hidden');
+            document.getElementById('confirmExport').onclick=exportData;
+            document.getElementById('importBtn').onclick=()=>importModal.classList.remove('hidden');
+            document.getElementById('cancelImport').onclick=()=>importModal.classList.add('hidden');
+            document.getElementById('confirmImport').onclick=()=>{};
+            document.querySelectorAll('.import-option').forEach(opt=>opt.onclick=()=>{
+                let type=opt.dataset.type;
+                document.querySelector(`input[name="importType"][value="${type}"]`).checked=true;
+                currentImportType=type;
+                let cols=type==='items'?['检查项目','检查周期（天）','上次检查时间']:['检查项目','检查周期（天）','检查时间'];
+                document.getElementById('importColumns').innerHTML=cols.map(c=>`<li>${c} ${c==='检查项目'?'<span class="text-danger">(必填)</span>':'<span class="text-neutral">(可选)</span>'}</li>`).join('');
+                document.getElementById('templateButtonText').innerText=type==='items'?'下载检查项目模板':'下载检查记录模板';
+            });
+            document.querySelectorAll('.export-format-btn').forEach(btn=>btn.onclick=()=>{
+                document.querySelectorAll('.export-format-btn').forEach(b=>b.classList.remove('border-primary','bg-primary/5'));
+                btn.classList.add('border-primary','bg-primary/5');
+                selectedExportFormat=btn.dataset.format;
+            });
+            document.querySelector('[data-format="xlsx"]').click();
+            fileInput.onchange=e=>{ if(e.target.files.length) handleFiles(e.target.files); };
+            dropArea.onclick=()=>fileInput.click();
+            dropArea.ondragover=e=>e.preventDefault();
+            dropArea.ondrop=e=>{ e.preventDefault(); if(e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); };
+            document.getElementById('downloadTemplate').onclick=downloadImportTemplate;
+        });
+    </script>
+</body>
+</html>
